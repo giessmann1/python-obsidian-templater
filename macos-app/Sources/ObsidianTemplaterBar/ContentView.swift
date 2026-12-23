@@ -49,7 +49,7 @@ struct ContentView: View {
                 .textFieldStyle(.roundedBorder)
 
             HStack {
-                Button("Local PDF…", action: chooseLocalPDF)
+                Button("Local PDF/EPUB…", action: chooseLocalPDF)
                     .disabled(entries.count != 1)
                 if let pdf = fetcher.localPDF {
                     Text(pdf.lastPathComponent)
@@ -61,7 +61,7 @@ struct ContentView: View {
                         Image(systemName: "xmark.circle.fill")
                     }
                     .buttonStyle(.plain)
-                    .help("Remove local PDF")
+                    .help("Remove local file")
                 } else {
                     Text(entries.count > 1 ? "Only with a single entry" : "None")
                         .foregroundStyle(.secondary)
@@ -155,7 +155,7 @@ struct ContentView: View {
 
     private func chooseLocalPDF() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.pdf]
+        panel.allowedContentTypes = [.pdf, .epub]
         panel.allowsMultipleSelection = false
         NSApp.activate(ignoringOtherApps: true)
         if panel.runModal() == .OK { fetcher.localPDF = panel.url }

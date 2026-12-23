@@ -63,7 +63,7 @@ See [AIS eLibrary Authentication](#ais-elibrary-authentication) for details on o
 | `--pdf-dir` | Override PDF output directory | From directories.txt |
 | `--force-type` | Force publication type | Auto-detected |
 | `--skip-pdf` | Skip PDF download | False |
-| `--local-pdf` | Use local PDF file instead of downloading | None |
+| `--local-pdf` | Use a local PDF or EPUB file instead of downloading | None |
 | `--related-projects` | Related projects to add to the note (e.g., `"[[Project A]]"`) | None |
 | `-readinglist` | Add `[[Reading_List]]` to the related projects of the note | False |
 
@@ -79,9 +79,10 @@ python obsidian-templater.py -doi 10.1007/978-3-031-68211-7_10
 python obsidian-templater.py -doi 10.1007/978-3-031-68211-7_10 --skip-pdf
 ```
 
-3. Use a local PDF file:
+3. Use a local PDF or EPUB file (copied to the PDF folder under the note's name, keeping its extension):
 ```bash
 python obsidian-templater.py -doi 10.1007/978-3-031-68211-7_10 --local-pdf "/path/to/paper.pdf"
+python obsidian-templater.py -isbn 978-0-262-03384-8 --local-pdf "/path/to/book.epub"
 ```
 
 4. Force publication type:

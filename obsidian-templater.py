@@ -22,6 +22,9 @@ import requests
 from bs4 import BeautifulSoup
 TEMPLATE_DIR = "templates"
 
+# File types accepted by --local-pdf
+LOCAL_FILE_EXTENSIONS = (".pdf", ".epub")
+
 # Cache for SJR data to avoid reloading on every journal article
 _sjr_data_cache = None
 
@@ -877,6 +880,9 @@ def fill_template(template_path, metadata, pdf_filename, pdf_output_dir, related
     # Replace all placeholders in template
     for key, val in placeholders.items():
         content = content.replace(f"{{{{{key}}}}}", str(val))
+
+    if pdf_filename and pdf_filename.lower().endswith(".epub"):
+        content = content.replace("|Link to PDF]]", "|Link to EPUB]]")
     
     # Handle empty DOI - remove the entire DOI line if DOI is empty
     doi_value = placeholders.get("doi", "")
@@ -984,10 +990,10 @@ def save_markdown(content, alias, output_dir, title):
 
 def rename_and_copy_pdf(pdf_path, alias, pdf_output_dir, title):
     """
-    Copy PDF to output directory with new name.
+    Copy a PDF or EPUB to the output directory with a new name, keeping its extension.
     
     Args:
-        pdf_path (str): Path to source PDF
+        pdf_path (str): Path to source PDF or EPUB
         alias (str): Citation key
         pdf_output_dir (str): PDF directory
         title (str): Publication title
@@ -1006,11 +1012,12 @@ def rename_and_copy_pdf(pdf_path, alias, pdf_output_dir, title):
     # Clean the alias (in case it wasn't cleaned before)
     cleaned_alias = clean_lastname_for_alias(alias[:-4]) + year
 
-    # Copy PDF to output directory
-    new_pdf_path = os.path.join(pdf_output_dir, f"{cleaned_alias}_{clean_title_for_filename(title)}.pdf")
-    shutil.copy(pdf_path, new_pdf_path)
+    # Copy file to output directory
+    extension = os.path.splitext(pdf_path)[1].lower() or ".pdf"
+    new_filename = f"{cleaned_alias}_{clean_title_for_filename(title)}{extension}"
+    shutil.copy(pdf_path, os.path.join(pdf_output_dir, new_filename))
     
-    return f"{cleaned_alias}_{clean_title_for_filename(title)}.pdf"
+    return new_filename
 
 def check_required_fields(metadata, pub_type):
     """
@@ -1777,11 +1784,13 @@ def process_metadata(metadata, pub_type, template_dir, markdown_output_dir, pdf_
     pdf_filename = None
     if local_pdf:
         # Use local PDF (always process if provided, regardless of skip_pdf)
-        if os.path.exists(local_pdf):
+        if os.path.splitext(local_pdf)[1].lower() not in LOCAL_FILE_EXTENSIONS:
+            print(f"Warning: Local file must be a PDF or EPUB, skipping {local_pdf}")
+        elif os.path.exists(local_pdf):
             pdf_filename = rename_and_copy_pdf(local_pdf, alias, pdf_output_dir, title)
-            print(f"PDF moved to {pdf_output_dir}/{pdf_filename}")
+            print(f"File copied to {pdf_output_dir}/{pdf_filename}")
         else:
-            print(f"Warning: Local PDF not found at {local_pdf}")
+            print(f"Warning: Local file not found at {local_pdf}")
     elif not skip_pdf and doi:
         # Download PDF using DOI
         print(f"Attempting to download PDF for DOI: {doi}")
@@ -2224,7 +2233,7 @@ def main():
     parser.add_argument('--force-type', choices=['conference', 'journal', 'book', 'chapter', 'misc'],
                       help='Force the DOI or ISBN to be treated as a specific type')
     parser.add_argument('--skip-pdf', action='store_true', help='Skip PDF download and only create markdown')
-    parser.add_argument('--local-pdf', help='Path to a local PDF file to use instead of downloading')
+    parser.add_argument('--local-pdf', help='Path to a local PDF or EPUB file to use instead of downloading')
     parser.add_argument('--related-projects', help='Related projects to add to the note (e.g., "[[Project A]], [[Project B]]")')
 
     parser.add_argument('-readinglist', action='store_true',
