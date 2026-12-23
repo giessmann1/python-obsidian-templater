@@ -1324,9 +1324,28 @@ def extract_ais_metadata_from_html(soup, full_url):
     # Extract authors from "Presenter Information" or "Authors" section
     authors = []
     institutions = []
-    # Look for "Presenter Information" or "Authors" heading
-    presenter_heading = soup.find(string=lambda text: text and 'Presenter Information' in text)
-    if not presenter_heading:
+
+    # Preferred: the structured author list (<ul class="author"><li><strong>Name</strong>, <em>Institution</em>)
+    # Restricting to this list avoids picking up unrelated bold text elsewhere on the page (e.g. sidebar ISBN).
+    for li in soup.select('ul.author > li'):
+        name_elem = li.find(['strong', 'b'])
+        if not name_elem:
+            continue
+        name_parts = name_elem.get_text(strip=True).split()
+        if not name_parts:
+            continue
+        authors.append({'given': ' '.join(name_parts[:-1]), 'family': name_parts[-1]})
+        inst_elem = li.find(['em', 'i'])
+        if inst_elem:
+            institution = inst_elem.get_text(strip=True)
+            if institution:
+                institutions.append(institution)
+
+    # Fallback: look for "Presenter Information" or "Authors" heading
+    presenter_heading = None
+    if not authors:
+        presenter_heading = soup.find(string=lambda text: text and 'Presenter Information' in text)
+    if not authors and not presenter_heading:
         # Also try "Authors" heading (used on some AIS pages)
         presenter_heading = soup.find(string=lambda text: text and text.strip() == 'Authors')
     if presenter_heading:
@@ -1426,7 +1445,14 @@ def extract_ais_metadata_from_html(soup, full_url):
             track_text = track_p.get_text(strip=True)
             if track_text:
                 metadata['track'] = track_text
-    
+    if not metadata.get('track'):
+        # Conference pages show the track as the series title (e.g. "IS Development and Implementation")
+        series_title = soup.find(id='series-title')
+        if series_title:
+            track_text = series_title.get_text(strip=True)
+            if track_text:
+                metadata['track'] = track_text
+
     # Extract comments (if available)
     comments_div = soup.find('div', id='comments')
     if comments_div:
@@ -1436,8 +1462,18 @@ def extract_ais_metadata_from_html(soup, full_url):
             if comments_text:
                 metadata['comments'] = comments_text
     
-    # Extract abstract
-    abstract_heading = soup.find(string=lambda text: text and 'Abstract' in text)
+    # Extract abstract: AIS pages put it in <div id="abstract"> (headed "Abstract" or "Description")
+    abstract_div = soup.find('div', id='abstract')
+    if abstract_div:
+        paragraphs = [p.get_text(' ', strip=True) for p in abstract_div.find_all('p')]
+        abstract_text = ' '.join(' '.join(p for p in paragraphs if p).split())
+        if len(abstract_text) > 20:
+            metadata['abstract'] = abstract_text
+
+    # Fallback: find an "Abstract" heading and read the text after it
+    abstract_heading = None
+    if not metadata.get('abstract'):
+        abstract_heading = soup.find(string=lambda text: text and 'Abstract' in text)
     if abstract_heading:
         parent = abstract_heading.find_parent(['h2', 'h3', 'h4', 'div', 'section'])
         if parent:
