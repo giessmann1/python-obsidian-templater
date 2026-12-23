@@ -1821,6 +1821,146 @@ def process_doi(doi, template_dir, markdown_output_dir, pdf_output_dir, force_ty
     process_metadata(metadata, pub_type, template_dir, markdown_output_dir, pdf_output_dir,
                      force_type, skip_pdf, local_pdf, doi, related_projects)
 
+def normalize_isbn(isbn):
+    """
+    Strip an "ISBN" prefix, hyphens and spaces, and return the ISBN-13 form.
+
+    Returns:
+        str: The ISBN-13, or None if the input is not a valid ISBN-10/ISBN-13
+    """
+    isbn = re.sub(r'^\s*isbn(-1[03])?:?\s*', '', isbn or '', flags=re.IGNORECASE)
+    isbn = re.sub(r'[\s-]', '', isbn).upper()
+
+    if re.fullmatch(r'\d{9}[\dX]', isbn):
+        checksum = sum((10 - i) * (10 if c == 'X' else int(c)) for i, c in enumerate(isbn))
+        if checksum % 11 != 0:
+            return None
+        isbn = '978' + isbn[:9]
+        check = (10 - sum((3 if i % 2 else 1) * int(c) for i, c in enumerate(isbn)) % 10) % 10
+        return isbn + str(check)
+
+    if re.fullmatch(r'\d{13}', isbn):
+        if sum((3 if i % 2 else 1) * int(c) for i, c in enumerate(isbn)) % 10 != 0:
+            return None
+        return isbn
+
+    return None
+
+BOOK_TYPES = ("book", "edited-book", "monograph", "reference-book")
+
+def find_book_doi_by_isbn(isbn):
+    """
+    Look up the book-level DOI registered for an ISBN in CrossRef.
+    CrossRef also lists the book's chapters under the same ISBN, so only book types are accepted.
+
+    Returns:
+        str: The book DOI, or None if CrossRef has no book record for this ISBN
+    """
+    try:
+        response = requests.get(
+            "https://api.crossref.org/works",
+            params={"filter": f"isbn:{isbn}", "rows": 100, "select": "DOI,type"},
+            timeout=30,
+        )
+        response.raise_for_status()
+        items = response.json().get("message", {}).get("items", [])
+    except Exception as e:
+        print(f"CrossRef ISBN lookup failed: {e}")
+        return None
+
+    for item in items:
+        if item.get("type") in BOOK_TYPES and item.get("DOI"):
+            return item["DOI"]
+    return None
+
+def get_metadata_from_open_library(isbn):
+    """
+    Fetch book metadata for an ISBN from Open Library and convert it to the citeproc-like shape.
+
+    Returns:
+        tuple: (metadata dict, "book") or (None, None) if the ISBN is unknown
+    """
+    try:
+        response = requests.get(
+            "https://openlibrary.org/api/books",
+            params={"bibkeys": f"ISBN:{isbn}", "format": "json", "jscmd": "data"},
+            timeout=30,
+        )
+        response.raise_for_status()
+        book = response.json().get(f"ISBN:{isbn}")
+    except Exception as e:
+        print(f"Open Library lookup failed: {e}")
+        return None, None
+
+    if not book:
+        return None, None
+
+    title = book.get("title", "")
+    if book.get("subtitle"):
+        title = f"{title}: {book['subtitle']}"
+
+    authors = []
+    for author in book.get("authors", []):
+        author_obj = _parse_person_name_to_author(author.get("name", ""))
+        if author_obj:
+            authors.append(author_obj)
+
+    metadata = {
+        "type": "book",
+        "title": title,
+        "author": authors,
+        "ISBN": [isbn],
+        "publisher": ", ".join(p.get("name", "") for p in book.get("publishers", []) if p.get("name")),
+        "publisher-location": ", ".join(p.get("name", "") for p in book.get("publish_places", []) if p.get("name")),
+        "URL": book.get("url", ""),
+    }
+
+    year_match = re.search(r'\b(1[5-9]\d\d|20\d\d)\b', book.get("publish_date", ""))
+    if year_match:
+        metadata["issued"] = {"date-parts": [[int(year_match.group(1))]]}
+
+    # The "data" view omits the edition; the edition record has it
+    try:
+        edition = requests.get(f"https://openlibrary.org/isbn/{isbn}.json", timeout=30).json()
+        if edition.get("edition_name"):
+            metadata["edition"] = edition["edition_name"]
+    except Exception:
+        pass
+
+    return metadata, "book"
+
+def process_isbn(isbn, template_dir, markdown_output_dir, pdf_output_dir, force_type=None, skip_pdf=False, local_pdf=None, related_projects=None):
+    """
+    Process an ISBN: prefer the book's CrossRef DOI (richer metadata, PDF download),
+    otherwise fall back to Open Library metadata.
+    """
+    isbn13 = normalize_isbn(isbn)
+    if not isbn13:
+        print(f"Exiting: '{isbn}' is not a valid ISBN-10 or ISBN-13")
+        exit(1)
+    print(f"Processing ISBN: {isbn13}")
+
+    doi = find_book_doi_by_isbn(isbn13)
+    if doi:
+        print(f"Found DOI for ISBN in CrossRef: {doi}")
+        metadata, pub_type = get_metadata_from_doi(doi)
+        if metadata:
+            process_metadata(metadata, pub_type, template_dir, markdown_output_dir, pdf_output_dir,
+                             force_type, skip_pdf, local_pdf, doi, related_projects)
+            return
+        print("Could not fetch metadata for the DOI; trying Open Library...")
+
+    metadata, pub_type = get_metadata_from_open_library(isbn13)
+    if not metadata:
+        print("Exiting: ISBN not found in CrossRef or Open Library")
+        exit(1)
+    print("Successfully retrieved metadata from Open Library")
+    metadata, pub_type = classify_publication_type(metadata)
+
+    # Without a DOI there is no PDF to download; a local PDF is still used
+    process_metadata(metadata, pub_type, template_dir, markdown_output_dir, pdf_output_dir,
+                     force_type, skip_pdf, local_pdf, None, related_projects)
+
 def _parse_person_name_to_author(author_text):
     """
     Best-effort conversion of a human name string to the author dict format.
@@ -2075,13 +2215,14 @@ def main():
     parser = argparse.ArgumentParser(description='Process a DOI and create Obsidian notes with optional PDF download.')
     parser.add_argument('-doi', help='The DOI to process')
     parser.add_argument('-ais', help='AIS eLibrary paper ID or URL to process')
+    parser.add_argument('-isbn', help='The ISBN (10 or 13 digits) of a book to process')
     parser.add_argument('-web', help='Website URL to store using misc template')
     parser.add_argument('--markdown-dir', default=directories['markdown_dir'],
                       help=f'Directory for markdown output (default: {directories["markdown_dir"]})')
     parser.add_argument('--pdf-dir', default=directories['pdf_dir'],
                       help=f'Directory for PDF output (default: {directories["pdf_dir"]})')
     parser.add_argument('--force-type', choices=['conference', 'journal', 'book', 'chapter', 'misc'],
-                      help='Force the DOI to be treated as a specific type')
+                      help='Force the DOI or ISBN to be treated as a specific type')
     parser.add_argument('--skip-pdf', action='store_true', help='Skip PDF download and only create markdown')
     parser.add_argument('--local-pdf', help='Path to a local PDF file to use instead of downloading')
     parser.add_argument('--related-projects', help='Related projects to add to the note (e.g., "[[Project A]], [[Project B]]")')
@@ -2131,8 +2272,20 @@ def main():
         args.local_pdf,
         args.related_projects
     )
+    # Process ISBN if -isbn flag is provided
+    elif args.isbn:
+        process_isbn(
+            args.isbn,
+            TEMPLATE_DIR,
+            args.markdown_dir,
+            args.pdf_dir,
+            args.force_type,
+            args.skip_pdf,
+            args.local_pdf,
+            args.related_projects
+        )
     else:
-        parser.error('Either -doi, -ais, or --web must be provided')
+        parser.error('Either -doi, -isbn, -ais, or -web must be provided')
 
 if __name__ == "__main__":
     main()

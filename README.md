@@ -8,6 +8,7 @@ Just a small vibe coding project that automatically generates Obsidian literatur
 
 - Fetches metadata from DOIs using CrossRef API
 - **AIS eLibrary support**: Process papers directly from AIS eLibrary URLs
+- **ISBN support**: Create book notes from an ISBN (via the book's CrossRef DOI, otherwise Open Library)
 - Automatically detects publication type (journal, conference, book, chapter, misc)
 - Downloads PDFs using PyPaperBot (if available)
 - Creates Obsidian literature notes using templates
@@ -54,8 +55,9 @@ See [AIS eLibrary Authentication](#ais-elibrary-authentication) for details on o
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `-doi` | DOI to process | Required (or `-ais`) |
-| `-ais` | AIS eLibrary paper URL or ID to process | Required (or `-doi`) |
+| `-doi` | DOI to process | Required (or `-isbn`/`-ais`) |
+| `-isbn` | ISBN-10 or ISBN-13 of a book to process | Required (or `-doi`/`-ais`) |
+| `-ais` | AIS eLibrary paper URL or ID to process | Required (or `-doi`/`-isbn`) |
 | `--web` | Website URL to store using the misc template | None |
 | `--markdown-dir` | Override markdown output directory | From directories.txt |
 | `--pdf-dir` | Override PDF output directory | From directories.txt |
@@ -112,12 +114,15 @@ python obsidian-templater.py --web "https://example.com/some-article"
 
 ### Batch Processing
 
-You can process multiple papers at once using the provided shell script. Create a text file with one DOI or AIS URL per line (e.g., `papers.txt`):
+You can process multiple papers at once using the provided shell script. Create a text file with one DOI, ISBN or AIS URL per line (e.g., `papers.txt`):
 
 ```txt
 # DOIs
 10.1007/978-3-031-68211-7_10
 10.1007/978-3-658-46151-5
+
+# ISBNs
+978-0-262-03384-8
 
 # AIS eLibrary papers
 https://aisel.aisnet.org/icis2023/blockchain/blockchain/7
@@ -140,12 +145,22 @@ Multiple related projects:
 ```
 
 The script will:
-- Automatically detect whether each line is a DOI or AIS paper
+- Automatically detect whether each line is a DOI, ISBN or AIS paper
 - Process each paper sequentially
 - Skip empty lines and comments (lines starting with `#`)
 - Remove any "doi" prefix, `https://doi.org/` prefix, and extra whitespace
 - Apply the `--related-projects` parameter to all processed papers
 - Show progress and summary statistics
+
+### Books by ISBN
+
+Create a book note from an ISBN-10 or ISBN-13 (hyphens, spaces and an `ISBN` prefix are fine):
+
+```bash
+python obsidian-templater.py -isbn 978-3-658-46151-5
+```
+
+The script first asks CrossRef for a DOI registered for the book. If there is one (common for academic publishers like Springer), the note is built from the DOI metadata and the PDF download is attempted as usual. Otherwise the metadata comes from [Open Library](https://openlibrary.org) and no PDF is downloaded (`--local-pdf` still works).
 
 ### AIS eLibrary Papers
 
@@ -167,7 +182,7 @@ python obsidian-templater.py -ais "icis2023/blockchain/blockchain/7" --related-p
 
 ## Menu Bar App (macOS)
 
-A small native menu bar app is included as a front end for the script. Click the icon, paste DOIs or AIS links (one per line), tick the options and press **Fetch**.
+A small native menu bar app is included as a front end for the script. Click the icon, paste DOIs, ISBNs or AIS links (one per line), tick the options and press **Fetch**.
 
 Build it (needs the Swift toolchain from the Xcode Command Line Tools, macOS 13+):
 ```bash

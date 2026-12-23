@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# Script to batch process DOIs and AIS eLibrary papers
-# Automatically detects whether each line is a DOI or AIS URL
+# Script to batch process DOIs, ISBNs and AIS eLibrary papers
+# Automatically detects whether each line is a DOI, ISBN or AIS URL
 
 # Ensure script continues even if individual commands fail
 set +e
@@ -11,7 +11,7 @@ usage() {
     echo "Usage: $0 <paper_file> [--related-projects \"<projects>\"]"
     echo ""
     echo "Arguments:"
-    echo "  <paper_file>              File containing DOIs or AIS URLs (one per line)"
+    echo "  <paper_file>              File containing DOIs, ISBNs or AIS URLs (one per line)"
     echo "  --related-projects        Optional: Related projects to add to each note"
     echo ""
     echo "Examples:"
@@ -21,6 +21,7 @@ usage() {
     echo ""
     echo "The input file can contain:"
     echo "  - DOIs (e.g., 10.1007/978-3-031-68211-7_10)"
+    echo "  - ISBNs (e.g., 978-3-658-46151-5 or ISBN 0262033844)"
     echo "  - AIS URLs (e.g., https://aisel.aisnet.org/icis2023/blockchain/7)"
     echo "  - AIS paths (e.g., icis2023/blockchain/7)"
     exit 1
@@ -81,6 +82,13 @@ is_ais_paper() {
         return 0  # true - is AIS paper
     fi
     return 1  # false - is DOI
+}
+
+# Function to determine if a line is an ISBN (10 or 13 digits, optional "ISBN" prefix, hyphens/spaces)
+is_isbn() {
+    local line
+    line=$(echo "$1" | sed -E 's/^[Ii][Ss][Bb][Nn](-1[03])?:?[[:space:]]*//' | tr -d ' -')
+    [[ "$line" =~ ^[0-9]{9}[0-9Xx]$ ]] || [[ "$line" =~ ^[0-9]{13}$ ]]
 }
 
 # Build the related projects argument if provided
@@ -150,6 +158,15 @@ while IFS= read -r line || [ -n "$line" ]; do
             exit_code=$?
         else
             output=$(python3 obsidian-templater.py -ais "$line" 2>&1)
+            exit_code=$?
+        fi
+    elif is_isbn "$line"; then
+        # Process as ISBN (the Python script normalizes prefix and hyphens)
+        if [ -n "$RELATED_PROJECTS" ]; then
+            output=$(python3 obsidian-templater.py -isbn "$line" --related-projects "$RELATED_PROJECTS" 2>&1)
+            exit_code=$?
+        else
+            output=$(python3 obsidian-templater.py -isbn "$line" 2>&1)
             exit_code=$?
         fi
     else

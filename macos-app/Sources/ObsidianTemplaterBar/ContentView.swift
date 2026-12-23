@@ -25,7 +25,7 @@ struct ContentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("DOIs or AIS links, one per line")
+            Text("DOIs, ISBNs or AIS links, one per line")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -145,8 +145,8 @@ struct ContentView: View {
             var args = [entry.kind.flag, entry.text]
             if readingList { args.append("-readinglist") }
             if skipPDF { args.append("--skip-pdf") }
-            // The script only honours --force-type for DOIs
-            if entry.kind == .doi && !forceType.isEmpty { args += ["--force-type", forceType] }
+            // The script only honours --force-type for DOIs and ISBNs
+            if entry.kind != .ais && !forceType.isEmpty { args += ["--force-type", forceType] }
             if !projects.isEmpty { args += ["--related-projects", projects] }
             if single, let localPDF { args += ["--local-pdf", localPDF.path] }
             return args
