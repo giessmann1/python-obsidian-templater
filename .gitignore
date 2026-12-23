@@ -8,4 +8,4 @@ directories.txt
 .papers.txt
 __pycache__/
 macos-app/build/
-.deepeval/
+.deepeval/macos-app/.build/
